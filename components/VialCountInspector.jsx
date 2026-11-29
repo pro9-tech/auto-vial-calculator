@@ -261,27 +261,9 @@ export function VialPhotoGallery({
       >
         <div
           className="jt-row"
-          style={{ justifyContent: 'space-between', alignItems: 'center' }}
+          style={{ justifyContent: 'flex-end', alignItems: 'center' }}
           onClick={(e) => e.stopPropagation()}
         >
-          <div className="jt-switcher" role="group" aria-label="사진 모드 전환">
-            <button
-              type="button"
-              className="jt-switcher-item"
-              aria-pressed={isCap}
-              onClick={() => onSwitchPhotoMode(photo.id, currentMode, 'cap')}
-            >
-              캡 모드
-            </button>
-            <button
-              type="button"
-              className="jt-switcher-item"
-              aria-pressed={!isCap}
-              onClick={() => onSwitchPhotoMode(photo.id, currentMode, 'box')}
-            >
-              박스 모드
-            </button>
-          </div>
           <button
             type="button"
             className="jt-btn-ghost jt-btn-sm"
@@ -673,35 +655,6 @@ export default function VialCountInspector({
                   : `박스 #${entry.index + 1} (${entry.photo.count}박스)`}
               </button>
             ))}
-          </div>
-        )}
-
-        {onSwitchPhotoMode && (
-          <div
-            className="jt-switcher"
-            role="group"
-            aria-label="현재 사진 모드 전환"
-          >
-            <button
-              type="button"
-              className="jt-switcher-item"
-              aria-pressed={isCapMode}
-              onClick={() =>
-                onSwitchPhotoMode(activePhoto.id, activeMode, 'cap')
-              }
-            >
-              캡 뚜껑 모드
-            </button>
-            <button
-              type="button"
-              className="jt-switcher-item"
-              aria-pressed={!isCapMode}
-              onClick={() =>
-                onSwitchPhotoMode(activePhoto.id, activeMode, 'box')
-              }
-            >
-              박스 모드
-            </button>
           </div>
         )}
       </div>

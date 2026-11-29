@@ -1144,15 +1144,6 @@ export default function CapturePage() {
                     ) : null}
                     <button
                       type="button"
-                      className="jt-btn-ghost jt-btn-sm"
-                      onClick={() => handleSwitchPhotoMode(item.id, 'cap', 'box')}
-                      aria-label={`${item.name}을 박스 모드로 전환`}
-                      title="박스 모드로 전환"
-                    >
-                      박스 모드로
-                    </button>
-                    <button
-                      type="button"
                       className="jt-icon-btn"
                       onClick={() => removePhoto('cap', item.id)}
                       aria-label={`${item.name} 삭제`}
@@ -1304,15 +1295,6 @@ export default function CapturePage() {
                         {`${item.count}박스 (${(item.count * safeVialsPerBox).toLocaleString()}개)`}
                       </span>
                     ) : null}
-                    <button
-                      type="button"
-                      className="jt-btn-ghost jt-btn-sm"
-                      onClick={() => handleSwitchPhotoMode(item.id, 'box', 'cap')}
-                      aria-label={`${item.name}을 캡 뚜껑 모드로 전환`}
-                      title="캡 뚜껑 모드로 전환"
-                    >
-                      캡 모드로
-                    </button>
                     <button
                       type="button"
                       className="jt-icon-btn"
