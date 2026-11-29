@@ -153,42 +153,78 @@ function MarkedThumbnail({ photo, mode }) {
         styles.getPropertyValue('--color-accent').trim() || '#305cde'
       const contrastColor =
         styles.getPropertyValue('--color-on-primary').trim() || '#ffffff'
+      const badgeFillColor =
+        styles.getPropertyValue('--color-primary').trim() || '#1f2937'
+      const badgeTextColor =
+        styles.getPropertyValue('--color-on-primary').trim() || '#ffffff'
+      const fontFamily =
+        styles.getPropertyValue('--font-num').trim() || 'sans-serif'
 
       if (mode === 'cap' && circles.length > 0) {
         for (let i = 0; i < circles.length; i += 1) {
           const c = circles[i]
           const cx = c.x * displayW
           const cy = c.y * displayH
-          // 썸네일 크기에 비례하는 마커 반지름
-          const radius = Math.max(3, Math.min(6, c.r * displayW || 4))
+          const rawRadius = c.r ? c.r * displayW * 0.75 : 9
+          const radius = Math.max(7, Math.min(11, Math.round(rawRadius)))
 
+          // 1. 외곽 대비선
           ctx.beginPath()
           ctx.arc(cx, cy, radius, 0, Math.PI * 2)
-          ctx.lineWidth = 2
+          ctx.lineWidth = 2.5
           ctx.strokeStyle = contrastColor
           ctx.stroke()
 
+          // 2. 진한 초록색 동그라미 링
           ctx.beginPath()
           ctx.arc(cx, cy, radius, 0, Math.PI * 2)
-          ctx.lineWidth = 1.2
+          ctx.lineWidth = 1.8
           ctx.strokeStyle = capColor
           ctx.stroke()
+
+          // 3. 중앙 슬림 번호 뱃지
+          const labelRadius = Math.max(5, Math.min(7, radius * 0.72))
+          ctx.beginPath()
+          ctx.arc(cx, cy, labelRadius, 0, Math.PI * 2)
+          ctx.fillStyle = badgeFillColor
+          ctx.fill()
+
+          ctx.font = `700 ${Math.round(labelRadius * 1.15)}px ${fontFamily}`
+          ctx.fillStyle = badgeTextColor
+          ctx.textAlign = 'center'
+          ctx.textBaseline = 'middle'
+          ctx.fillText(String(i + 1), cx, cy)
         }
       } else if (mode === 'box' && boxes.length > 0) {
         for (let i = 0; i < boxes.length; i += 1) {
           const b = boxes[i]
           const bx = b.x * displayW
           const by = b.y * displayH
-          const bw = Math.max(4, b.w * displayW)
-          const bh = Math.max(4, b.h * displayH)
+          const bw = Math.max(12, b.w * displayW)
+          const bh = Math.max(12, b.h * displayH)
 
-          ctx.lineWidth = 2
+          ctx.lineWidth = 3.5
           ctx.strokeStyle = contrastColor
           ctx.strokeRect(bx, by, bw, bh)
 
-          ctx.lineWidth = 1.2
+          ctx.lineWidth = 2.0
           ctx.strokeStyle = boxColor
           ctx.strokeRect(bx, by, bw, bh)
+
+          const labelRadius = 9
+          const lx = Math.min(displayW - labelRadius - 2, bx + labelRadius + 4)
+          const ly = Math.min(displayH - labelRadius - 2, by + labelRadius + 4)
+
+          ctx.beginPath()
+          ctx.arc(lx, ly, labelRadius, 0, Math.PI * 2)
+          ctx.fillStyle = badgeFillColor
+          ctx.fill()
+
+          ctx.font = `700 ${Math.round(labelRadius)}px ${fontFamily}`
+          ctx.fillStyle = badgeTextColor
+          ctx.textAlign = 'center'
+          ctx.textBaseline = 'middle'
+          ctx.fillText(String(i + 1), lx, ly)
         }
       }
     }
@@ -203,7 +239,7 @@ function MarkedThumbnail({ photo, mode }) {
   }, [photo, mode, circles, boxes])
 
   return (
-    <div style={{ position: 'relative', width: '100%', height: '100%' }}>
+    <div style={{ position: 'relative', width: '100%' }}>
       <img
         ref={imgRef}
         src={photo.previewUrl}
@@ -211,8 +247,7 @@ function MarkedThumbnail({ photo, mode }) {
         className="jt-product-img"
         style={{
           width: '100%',
-          height: '100%',
-          objectFit: 'cover',
+          height: 'auto',
           display: 'block',
         }}
       />
@@ -280,7 +315,6 @@ export function VialPhotoGallery({
           style={{
             position: 'relative',
             width: '100%',
-            height: '130px',
             overflow: 'hidden',
             borderRadius: 'var(--r-sm)',
             backgroundColor: 'var(--color-bg-subtle)',
