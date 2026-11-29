@@ -4,8 +4,9 @@
   "version": "1.0.0",
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
-    "start": "next start"
+    "build": "node scripts/copy-ort-wasm.js && next build",
+    "start": "next start",
+    "postinstall": "node scripts/copy-ort-wasm.js"
   },
   "dependencies": {
     "next": "^14.2.5",

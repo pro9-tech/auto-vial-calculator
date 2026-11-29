@@ -17,3 +17,19 @@ body {
 /* ⚠️ word-break:keep-all 을 여기 넣지 마세요 — 토큰 파일이 :lang(ko) 한정으로 처리합니다.
    전역에 걸면 중국어·일본어·태국어에서 레이아웃이 붕괴합니다. */
 
+/* 로컬 SVG 아이콘 마스크 강제 적용 (외부 CDN CORS 차단 원천 방지) */
+.jt-ico-mask {
+  mask-image: var(--jt-ico-url);
+  -webkit-mask-image: var(--jt-ico-url);
+  mask-repeat: no-repeat;
+  -webkit-mask-repeat: no-repeat;
+  mask-position: center;
+  -webkit-mask-position: center;
+  mask-size: contain;
+  -webkit-mask-size: contain;
+  background-color: currentColor;
+  display: inline-block;
+  width: 20px;
+  height: 20px;
+}
+

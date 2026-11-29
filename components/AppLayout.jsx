@@ -45,10 +45,14 @@ export default function AppLayout({ children, dark, onToggleTheme }) {
                 className="jt-nav-item"
                 aria-current={isActive ? 'page' : undefined}
               >
-                {/* 주요 내비게이션은 네트워크 차단 시에도 깨지지 않도록 SVG 마스크(.jt-ico-mask)를 씁니다. */}
+                {/* 주요 내비게이션은 네트워크 차단 시에도 깨지지 않도록 로컬 SVG 마스크를 씁니다. */}
                 <span
                   className="jt-ico-mask"
-                  style={{ '--jt-ico-url': `url(${item.icon})` }}
+                  style={{
+                    maskImage: `url(${item.icon})`,
+                    WebkitMaskImage: `url(${item.icon})`,
+                    '--jt-ico-url': `url(${item.icon})`,
+                  }}
                   aria-hidden="true"
                 />
                 <span className="jt-nav-label">{item.label}</span>
@@ -98,7 +102,11 @@ export default function AppLayout({ children, dark, onToggleTheme }) {
             >
               <span
                 className="jt-ico-mask"
-                style={{ '--jt-ico-url': `url(${item.icon})` }}
+                style={{
+                  maskImage: `url(${item.icon})`,
+                  WebkitMaskImage: `url(${item.icon})`,
+                  '--jt-ico-url': `url(${item.icon})`,
+                }}
                 aria-hidden="true"
               />
               <span className="jt-tabbar-label">{item.label}</span>

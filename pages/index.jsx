@@ -5,10 +5,6 @@ import VialCountInspector, {
   VialPhotoGallery,
   analyzeBoxImageFile,
   analyzeVialImageFile,
-  detectBoxesInImageData,
-  detectVialsInImageData,
-  ensureOpenCvReady,
-  isOpenCvReady,
 } from '../components/VialCountInspector'
 
 // 한 모드당 등록 가능한 최대 사진 수 (기존 규칙 유지)
@@ -25,6 +21,19 @@ function formatFileSize(bytes) {
   const mb = bytes / (1024 * 1024)
   if (mb >= 1) return `${mb.toFixed(1)} MB`
   return `${Math.max(1, Math.round(bytes / 1024))} KB`
+}
+
+// YOLO 추론 실패 시 화면 상단 빨간 배너에 표시할 오류 문구 생성기
+// JT UX 문구 원칙: 사과 없이 무엇이 잘못됐고 어떻게 고치는지 안내
+function buildYoloErrorMessage(err) {
+  const rawMsg = err?.message || ''
+  if (rawMsg.includes('Failed to fetch') || rawMsg.includes('404')) {
+    return `AI 모델 파일(ort-wasm)을 불러오지 못했습니다. 페이지를 새로고침한 뒤 다시 시도해 주세요. (오류: ${rawMsg})`
+  }
+  if (rawMsg.includes('no available backend') || rawMsg.includes('wasm')) {
+    return `브라우저가 AI 추론 엔진(WASM)을 지원하지 않거나 파일이 누락되었습니다. Chrome 최신 버전에서 페이지를 새로고침해 주세요. (오류: ${rawMsg})`
+  }
+  return `AI 모델 추론 중 오류가 발생하여 개수를 셀 수 없습니다(원인: ${rawMsg || '알 수 없는 오류'}). 페이지를 새로고침한 뒤 다시 시도해 주세요.`
 }
 
 // JT UX 문구 원칙(사과 없이 무엇이 잘못됐고 어떻게 고치는지 안내)에 따른 저장 오류 문구 생성기
@@ -59,9 +68,8 @@ export default function CapturePage() {
   // 확대 보정 뷰어에 선택된 사진 ({ mode: 'cap' | 'box', id: string })
   const [activePhotoKey, setActivePhotoKey] = useState(null)
 
-  // 5. 드래그 앤 드롭, YOLO/OpenCV 엔진 상태 및 순차 분석 진행 상태
+  // 5. 드래그 앤 드롭, YOLO 엔진 상태 및 순차 분석 진행 상태
   const [dragOverMode, setDragOverMode] = useState(null)
-  const [cvEngineReady, setCvEngineReady] = useState(false)
   const [yoloEngineReady, setYoloEngineReady] = useState(false)
   const [isAnalyzing, setIsAnalyzing] = useState(false)
   const [analysisProgress, setAnalysisProgress] = useState({
@@ -111,11 +119,6 @@ export default function CapturePage() {
     }
 
     let active = true
-    ensureOpenCvReady().then((res) => {
-      if (active) {
-        setCvEngineReady(Boolean(res?.ready))
-      }
-    })
     // 온디바이스 YOLO26 best.onnx 세션 백그라운드 예열
     import('../utils/yoloOnnx')
       .then((mod) => mod.getOnnxSession())
@@ -257,7 +260,6 @@ export default function CapturePage() {
         try {
           const result = await analyzeVialImageFile(target.previewUrl, capP)
           if (analysisRunIdRef.current !== runId) return
-          if (result.engine === 'opencv') setCvEngineReady(true)
 
           setCapPhotos((prev) =>
             prev.map((p) =>
@@ -279,7 +281,10 @@ export default function CapturePage() {
             )
           )
         } catch (err) {
-          failedNames.push(`${target.name} (${err.message})`)
+          // YOLO 추론 실패: 화면 상단 빨간 배너로 정확한 오류 표시 (폴백 없음)
+          const errMsg = buildYoloErrorMessage(err)
+          failedNames.push(target.name)
+          if (analysisRunIdRef.current === runId) setAnalysisError(errMsg)
           setCapPhotos((prev) =>
             prev.map((p) => (p.id === target.id ? { ...p, analyzing: false } : p))
           )
@@ -303,7 +308,6 @@ export default function CapturePage() {
         try {
           const result = await analyzeBoxImageFile(target.previewUrl, boxP)
           if (analysisRunIdRef.current !== runId) return
-          if (result.engine === 'opencv') setCvEngineReady(true)
 
           setBoxPhotos((prev) =>
             prev.map((p) =>
@@ -325,7 +329,10 @@ export default function CapturePage() {
             )
           )
         } catch (err) {
-          failedNames.push(`${target.name} (${err.message})`)
+          // YOLO 추론 실패: 화면 상단 빨간 배너로 정확한 오류 표시 (폴백 없음)
+          const errMsg = buildYoloErrorMessage(err)
+          failedNames.push(target.name)
+          if (analysisRunIdRef.current === runId) setAnalysisError(errMsg)
           setBoxPhotos((prev) =>
             prev.map((p) => (p.id === target.id ? { ...p, analyzing: false } : p))
           )
@@ -333,23 +340,11 @@ export default function CapturePage() {
       }
 
       if (failedNames.length > 0 && analysisRunIdRef.current === runId) {
-        const msg = `일부 사진을 분석하지 못했습니다: ${failedNames.join(', ')}. 손상되지 않은 일반 사진(JPG, PNG)으로 다시 시도해 주세요.`
-        setAnalysisError(msg)
-        openModal({
-          title: '이미지 분석 중 오류가 발생했습니다',
-          message: msg,
-        })
+        // 개별 에러 배너가 이미 떠 있으므로 모달은 열지 않습니다.
       }
     } catch (err) {
       if (analysisRunIdRef.current === runId) {
-        const msg = `사진 분석을 진행할 수 없습니다(원인: ${
-          err?.message || '브라우저 그래픽 처리 오류'
-        }). 다른 이미지 파일로 다시 시도해 주세요.`
-        setAnalysisError(msg)
-        openModal({
-          title: '이미지 분석 실패',
-          message: msg,
-        })
+        setAnalysisError(buildYoloErrorMessage(err))
       }
     } finally {
       if (analysisRunIdRef.current === runId) {
@@ -447,7 +442,7 @@ export default function CapturePage() {
     event.target.value = ''
   }
 
-  // 사진별 [캡 뚜껑 모드] <-> [박스 모드] 전환 토글 처리 (즉시 재검출 및 총합계 갱신)
+  // 사진별 [캡 뚜껑 모드] <-> [박스 모드] 전환 토글 처리 (YOLO 디텍션 결과에서 즉시 분기)
   function handleSwitchPhotoMode(photoId, fromMode, toMode) {
     if (fromMode === toMode || isAnalyzing) return
 
@@ -468,24 +463,46 @@ export default function CapturePage() {
 
     let convertedPhoto = { ...photo }
 
-    if (photo.imageData) {
+    // YOLO 원본 디텍션이 있으면 즉시 해당 클래스로 매핑
+    if (photo.rawYoloDetections && photo.rawYoloDetections.length > 0) {
       if (toMode === 'cap') {
-        const circles = detectVialsInImageData(photo.imageData, capParams)
+        const caps = photo.rawYoloDetections
+          .filter((d) => d.classId === 1)
+          .map((d, idx) => ({
+            id: `yolo-cap-${idx + 1}`,
+            x: (d.x1 + d.x2) / (2 * 640),
+            y: (d.y1 + d.y2) / (2 * 640),
+            r: Math.max(d.x2 - d.x1, d.y2 - d.y1) / (2 * 640),
+            confidence: Number(d.confidence.toFixed(2)),
+            source: 'yolo',
+          }))
         convertedPhoto = {
           ...photo,
-          circles,
-          count: circles.length,
-          engine: isOpenCvReady() ? 'opencv' : 'canvas',
+          circles: caps,
+          boxes: [],
+          count: caps.length,
+          engine: 'yolo-onnx',
           analyzed: true,
           analyzing: false,
         }
       } else {
-        const boxes = detectBoxesInImageData(photo.imageData, boxParams)
+        const boxes = photo.rawYoloDetections
+          .filter((d) => d.classId === 0)
+          .map((d, idx) => ({
+            id: `yolo-box-${idx + 1}`,
+            x: d.x1 / 640,
+            y: d.y1 / 640,
+            w: (d.x2 - d.x1) / 640,
+            h: (d.y2 - d.y1) / 640,
+            confidence: Number(d.confidence.toFixed(2)),
+            source: 'yolo',
+          }))
         convertedPhoto = {
           ...photo,
           boxes,
+          circles: [],
           count: boxes.length,
-          engine: isOpenCvReady() ? 'opencv' : 'canvas',
+          engine: 'yolo-onnx',
           analyzed: true,
           analyzing: false,
         }
@@ -504,7 +521,7 @@ export default function CapturePage() {
     setHasSaved(false)
     setHasInspected(true)
 
-    if (!photo.imageData) {
+    if (!photo.rawYoloDetections || photo.rawYoloDetections.length === 0) {
       if (toMode === 'cap') {
         runSequentialAnalysis([{ ...convertedPhoto, analyzing: true }], [], capParams, boxParams)
       } else {
@@ -806,44 +823,6 @@ export default function CapturePage() {
     )
   }
 
-  // 캡 모드: 사용자가 사진 위 특정 캡을 클릭하면 그 캡을 기준 템플릿으로 삼아 전체 재매칭합니다.
-  function handleSelectTemplatePoint(photoId, pt) {
-    setHasSaved(false)
-    setCapPhotos((prev) =>
-      prev.map((photo) => {
-        if (photo.id !== photoId || !photo.imageData) return photo
-        // 클릭한 좌표를 templatePoint로 저장하고 즉시 재검출
-        const circles = detectVialsInImageData(photo.imageData, capParams, pt)
-        return {
-          ...photo,
-          templatePoint: pt,
-          circles,
-          count: circles.length,
-          engine: isOpenCvReady() ? 'opencv' : 'canvas',
-        }
-      })
-    )
-  }
-
-  // 박스 모드: 사용자가 드래그한 앞면 영역(ROI)으로 즉시 재검출합니다.
-  function handleSetBoxRoi(photoId, roi) {
-    setHasSaved(false)
-    setBoxPhotos((prev) =>
-      prev.map((photo) => {
-        if (photo.id !== photoId || !photo.imageData) return photo
-        // roi가 null이면 기본값(하단 60%) 적용
-        const boxes = detectBoxesInImageData(photo.imageData, boxParams, roi)
-        return {
-          ...photo,
-          boxRoi: roi,
-          boxes,
-          count: boxes.length,
-          engine: isOpenCvReady() ? 'opencv' : 'canvas',
-        }
-      })
-    )
-  }
-
   // 카트 박스 사진의 인식 박스 수를 스테퍼(−/+)로 보정합니다.
   function handleAdjustBoxCount(photoId, deltaOrValue, isAbsolute = false) {
     setHasSaved(false)
@@ -1014,9 +993,7 @@ export default function CapturePage() {
             <span className="jt-tag">
               {yoloEngineReady
                 ? 'YOLO26 온디바이스 활성'
-                : cvEngineReady
-                ? 'OpenCV.js 활성'
-                : '내장 비전 엔진'}
+                : 'YOLO26 엔진 준비 중'}
             </span>
             {hasAnyPhotos && (
               <>
@@ -1408,18 +1385,9 @@ export default function CapturePage() {
               activePhotoKey={activePhotoKey}
               onSelectPhoto={(mode, id) => setActivePhotoKey({ mode, id })}
               onSwitchPhotoMode={handleSwitchPhotoMode}
-              capParams={capParams}
-              boxParams={boxParams}
-              onChangeCapParams={handleChangeCapParams}
-              onChangeBoxParams={handleChangeBoxParams}
-              onResetParams={handleResetParams}
               onToggleCircleAtPoint={handleToggleCircleAtPoint}
               onToggleBoxAtPoint={handleToggleBoxAtPoint}
-              onSelectTemplatePoint={handleSelectTemplatePoint}
-              onSetBoxRoi={handleSetBoxRoi}
               safeVialsPerBox={safeVialsPerBox}
-              applyScope={applyScope}
-              onChangeApplyScope={setApplyScope}
             />
 
             {/* 사진별 개별 검출 내역 표 */}

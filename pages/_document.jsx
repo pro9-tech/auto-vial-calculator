@@ -5,8 +5,15 @@ export default function Document() {
   return (
     <Html lang="ko" data-typeset="productive">
       <Head>
-        {/* 일반 화면 아이콘(.jt-ico)이 필요할 때를 대비한 공식 아이콘 폰트 로드 (반드시 display=block 사용) */}
-        {/* 웹폰트(Pretendard, Figtree)는 jt-tokens.css에 이미 내장되어 있으므로 따로 넣지 않습니다. */}
+        {/* JT 디자인 시스템 v5.0 코어 스타일시트 (설치 2절 원칙) */}
+        <link rel="stylesheet" href="https://ds.janytree.app/v5/jt-tokens.css" />
+        <link rel="stylesheet" href="https://ds.janytree.app/v5/jt-utilities.css" />
+
+        {/* 구글 폰트 사전 연결 (아이콘 로딩 속도 최적화) */}
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+
+        {/* 일반 화면 아이콘(.jt-ico) 공식 아이콘 폰트 로드 (반드시 display=block 사용) */}
         <link
           rel="stylesheet"
           href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&display=block"

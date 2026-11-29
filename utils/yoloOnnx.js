@@ -40,7 +40,7 @@ export function loadOrtScript() {
   })
 }
 
-// WASM 및 스크립트 초기화 (로컬 우선 및 CDN 폴백)
+// WASM 및 스크립트 초기화
 export async function getOrt() {
   if (ortInstance) return ortInstance
   if (typeof window === 'undefined') return null
@@ -49,16 +49,11 @@ export async function getOrt() {
   if (!ort) throw new Error('ONNX Runtime Web 엔진을 브라우저에서 초기화할 수 없습니다.')
   ortInstance = ort
 
-  // WASM 경로 설정: public 로컬 경로 우선, 누락 시 CDN 폴백 지원
+  // WASM 경로 고정: public/ort-wasm/ 폴더에서만 로드 (CDN 폴백 없음, 100% 오프라인)
+  // numThreads=1 → non-threaded WASM만 사용 → SharedArrayBuffer 불필요
   if (ortInstance && ortInstance.env && ortInstance.env.wasm) {
-    ortInstance.env.wasm.wasmPaths = {
-      'ort-wasm-simd-threaded.wasm': '/ort-wasm/ort-wasm-simd-threaded.wasm',
-      'ort-wasm-simd-threaded.jsep.wasm': '/ort-wasm/ort-wasm-simd-threaded.jsep.wasm',
-      'ort-wasm.wasm': '/ort-wasm/ort-wasm.wasm',
-    }
-    // 기본 디렉터리 경로 설정
+    ortInstance.env.wasm.numThreads = 1
     ortInstance.env.wasm.wasmPaths = '/ort-wasm/'
-    ortInstance.env.wasm.numThreads = 1 // 모바일 환경 호환성
   }
 
   return ortInstance
@@ -175,10 +170,10 @@ function runNms(boxes, iouThreshold = 0.45) {
 /**
  * 100% 로컬 온디바이스 YOLO26 추론 실행
  * @param {HTMLImageElement|ImageBitmap} imageElement 
- * @param {number} confThreshold confidence 기준값 (기본 0.35)
+ * @param {number} confThreshold confidence 기준값 (기본 0.45, 트레이 모서리/구멍 오탐 제거)
  * @returns {Promise<{ boxes: Array, capCount: number, boxCount: number, circles: Array, rectBoxes: Array }>}
  */
-export async function runYoloInference(imageElement, confThreshold = 0.35) {
+export async function runYoloInference(imageElement, confThreshold = 0.45) {
   const ort = await getOrt()
   const session = await getOnnxSession()
 
@@ -194,6 +189,7 @@ export async function runYoloInference(imageElement, confThreshold = 0.35) {
   const dims = output.dims
   const data = output.data
   const candidates = []
+  const effectiveThreshold = Math.max(0.45, confThreshold)
 
   // 출력 형식 판별 및 파싱:
   // 1) (1, 300, 6) 형태: NMS-free 헤드 ([x1, y1, x2, y2, score, class_id])
@@ -209,7 +205,7 @@ export async function runYoloInference(imageElement, confThreshold = 0.35) {
       const score = data[offset + 4]
       const classId = Math.round(data[offset + 5])
 
-      if (score >= confThreshold) {
+      if (score >= effectiveThreshold) {
         candidates.push({ x1, y1, x2, y2, confidence: score, classId })
       }
     }
@@ -226,7 +222,7 @@ export async function runYoloInference(imageElement, confThreshold = 0.35) {
       const classId = score0 > score1 ? 0 : 1
       const maxScore = Math.max(score0, score1)
 
-      if (maxScore >= confThreshold) {
+      if (maxScore >= effectiveThreshold) {
         const x1 = cx - w / 2
         const y1 = cy - h / 2
         const x2 = cx + w / 2
@@ -236,14 +232,12 @@ export async function runYoloInference(imageElement, confThreshold = 0.35) {
     }
   }
 
-  // 중복 제거
-  const filtered = candidates.length > 0 ? runNms(candidates, 0.45) : []
+  // 1차 바운딩 박스 NMS
+  const filtered = candidates.length > 0 ? runNms(candidates, 0.40) : []
 
   // 원본 사진 좌표계(0~1 정규화)로 역변환
-  const circles = []
-  const rectBoxes = []
-  let boxCount = 0
-  let capCount = 0
+  const rawCircles = []
+  const rawBoxes = []
 
   for (let i = 0; i < filtered.length; i++) {
     const det = filtered[i]
@@ -260,30 +254,73 @@ export async function runYoloInference(imageElement, confThreshold = 0.35) {
 
     if (det.classId === 0) {
       // vial_box
-      boxCount++
-      rectBoxes.push({
-        id: `yolo-box-${boxCount}`,
+      rawBoxes.push({
         x: normX1,
         y: normY1,
         w: normW,
         h: normH,
-        confidence: Number(det.confidence.toFixed(2)),
+        confidence: Number(det.confidence.toFixed(3)),
         source: 'yolo',
       })
     } else if (det.classId === 1) {
       // vial_cap: 정확한 캡 중앙 위치(cx, cy) 및 반지름 계산
-      capCount++
       const normCx = (rx1 + rx2) / (2 * origW)
       const normCy = (ry1 + ry2) / (2 * origH)
       const normR = Math.max(normW, normH) / 2
-      circles.push({
-        id: `yolo-cap-${capCount}`,
+      rawCircles.push({
         x: normCx,
         y: normCy,
         r: normR,
-        confidence: Number(det.confidence.toFixed(2)),
+        confidence: Number(det.confidence.toFixed(3)),
         source: 'yolo',
       })
+    }
+  }
+
+  // 2차 중심점 거리 기반 정밀 중복 제거 (평균 반지름의 0.6배 이내 거리면 최고 신뢰도 1개만 유지)
+  const circles = []
+  if (rawCircles.length > 0) {
+    // 신뢰도 높은 순 정렬
+    rawCircles.sort((a, b) => b.confidence - a.confidence)
+    const avgR = rawCircles.reduce((acc, c) => acc + c.r, 0) / rawCircles.length
+    const minDist = Math.max(0.005, avgR * 0.60)
+
+    for (let i = 0; i < rawCircles.length; i++) {
+      const c = rawCircles[i]
+      const hasDuplicate = circles.some(
+        (chosen) => Math.hypot(c.x - chosen.x, c.y - chosen.y) < minDist
+      )
+      if (!hasDuplicate) {
+        circles.push({
+          ...c,
+          id: `yolo-cap-${circles.length + 1}`,
+        })
+      }
+    }
+  }
+
+  const rectBoxes = []
+  if (rawBoxes.length > 0) {
+    rawBoxes.sort((a, b) => b.confidence - a.confidence)
+    const avgSize =
+      rawBoxes.reduce((acc, b) => acc + (b.w + b.h) / 2, 0) / rawBoxes.length
+    const minDist = Math.max(0.01, avgSize * 0.60)
+
+    for (let i = 0; i < rawBoxes.length; i++) {
+      const b = rawBoxes[i]
+      const cx = b.x + b.w / 2
+      const cy = b.y + b.h / 2
+      const hasDuplicate = rectBoxes.some((chosen) => {
+        const chX = chosen.x + chosen.w / 2
+        const chY = chosen.y + chosen.h / 2
+        return Math.hypot(cx - chX, cy - chY) < minDist
+      })
+      if (!hasDuplicate) {
+        rectBoxes.push({
+          ...b,
+          id: `yolo-box-${rectBoxes.length + 1}`,
+        })
+      }
     }
   }
 
@@ -291,8 +328,8 @@ export async function runYoloInference(imageElement, confThreshold = 0.35) {
     rawDetections: filtered,
     circles,
     boxes: rectBoxes,
-    capCount,
-    boxCount,
+    capCount: circles.length,
+    boxCount: rectBoxes.length,
     origW,
     origH,
   }

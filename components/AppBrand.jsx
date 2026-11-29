@@ -1,6 +1,5 @@
-// 로고 + 앱 이름 (jt-core 6절) — 크기·위치·다크·좁힌 사이드바는 jt-utilities.css 의 .jt-appbrand 가 처리합니다.
-// ⚠️ 로고 심볼은 공식 파일(.jt-logo)을 사용하며, 글자 색상은 디자인 시스템 토큰(var(--color-text))을 따릅니다.
-const LOGO = 'https://ds.janytree.app/brand/logo'
+// 로고 + 앱 이름 (jt-core 6절) — 로컬 public/brand/logo 경로를 우선 사용합니다.
+const LOGO = '/brand/logo'
 
 export default function AppBrand({
   title = 'Janytree',
