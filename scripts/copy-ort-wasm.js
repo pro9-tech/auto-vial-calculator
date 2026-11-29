@@ -14,7 +14,15 @@ if (!fs.existsSync(dest)) {
   fs.mkdirSync(dest, { recursive: true })
 }
 
-const files = fs.readdirSync(src).filter((f) => f.startsWith('ort-wasm'))
+// Cloudflare Pages 25MB 제한을 위해 25MB 초과 불필요 WASM(JSEP, Asyncify) 파일 제외
+const EXCLUDE_FILES = new Set([
+  'ort-wasm-simd-threaded.jsep.wasm',
+  'ort-wasm-simd-threaded.asyncify.wasm',
+])
+
+const files = fs
+  .readdirSync(src)
+  .filter((f) => f.startsWith('ort-wasm') && !EXCLUDE_FILES.has(f))
 let copied = 0
 for (const file of files) {
   fs.copyFileSync(path.join(src, file), path.join(dest, file))
