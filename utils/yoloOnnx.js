@@ -138,13 +138,14 @@ export function preprocessImageTo640(img) {
   }
 }
 
-// NMS (Non-Maximum Suppression)
-function runNms(boxes, iouThreshold = 0.45) {
+// NMS (Non-Maximum Suppression): 캡 0.40, 박스 0.50 적용
+function runNms(boxes) {
   boxes.sort((a, b) => b.confidence - a.confidence)
   const selected = []
   for (let i = 0; i < boxes.length; i++) {
     const b1 = boxes[i]
     let keep = true
+    const threshold = b1.classId === 0 ? 0.50 : 0.40
     for (let j = 0; j < selected.length; j++) {
       const b2 = selected[j]
       if (b1.classId !== b2.classId) continue
@@ -157,7 +158,7 @@ function runNms(boxes, iouThreshold = 0.45) {
       const area1 = Math.max(0, b1.x2 - b1.x1) * Math.max(0, b1.y2 - b1.y1)
       const area2 = Math.max(0, b2.x2 - b2.x1) * Math.max(0, b2.y2 - b2.y1)
       const iou = inter / Math.max(1e-6, area1 + area2 - inter)
-      if (iou > iouThreshold) {
+      if (iou >= threshold) {
         keep = false
         break
       }
@@ -189,7 +190,11 @@ export async function runYoloInference(imageElement, confThreshold = 0.45) {
   const dims = output.dims
   const data = output.data
   const candidates = []
-  const effectiveThreshold = Math.max(0.45, confThreshold)
+  // 모드별 신뢰도(Confidence) 기준 분리:
+  // - 캡 뚜껑 모드 (classId === 1): score >= 0.45 (트레이 모서리 오탐 방지)
+  // - 박스 모드 (classId === 0): score >= 0.15 (흐릿하고 긴 박스 경계선 누락 방지)
+  const capThreshold = 0.45
+  const boxThreshold = 0.15
 
   // 출력 형식 판별 및 파싱:
   // 1) (1, 300, 6) 형태: NMS-free 헤드 ([x1, y1, x2, y2, score, class_id])
@@ -205,7 +210,8 @@ export async function runYoloInference(imageElement, confThreshold = 0.45) {
       const score = data[offset + 4]
       const classId = Math.round(data[offset + 5])
 
-      if (score >= effectiveThreshold) {
+      const threshold = classId === 0 ? boxThreshold : capThreshold
+      if (score >= threshold) {
         candidates.push({ x1, y1, x2, y2, confidence: score, classId })
       }
     }
@@ -221,8 +227,9 @@ export async function runYoloInference(imageElement, confThreshold = 0.45) {
 
       const classId = score0 > score1 ? 0 : 1
       const maxScore = Math.max(score0, score1)
+      const threshold = classId === 0 ? boxThreshold : capThreshold
 
-      if (maxScore >= effectiveThreshold) {
+      if (maxScore >= threshold) {
         const x1 = cx - w / 2
         const y1 = cy - h / 2
         const x2 = cx + w / 2
@@ -232,8 +239,8 @@ export async function runYoloInference(imageElement, confThreshold = 0.45) {
     }
   }
 
-  // 1차 바운딩 박스 NMS
-  const filtered = candidates.length > 0 ? runNms(candidates, 0.40) : []
+  // 1차 바운딩 박스 NMS (캡 0.40, 박스 0.50)
+  const filtered = candidates.length > 0 ? runNms(candidates) : []
 
   // 원본 사진 좌표계(0~1 정규화)로 역변환
   const rawCircles = []
@@ -299,22 +306,27 @@ export async function runYoloInference(imageElement, confThreshold = 0.45) {
     }
   }
 
+  // 박스 모드: 완전히 똑같은 위치(IoU >= 0.5) 중복만 제거하고 위아래로 쌓인 인접 박스는 모두 유지
   const rectBoxes = []
   if (rawBoxes.length > 0) {
     rawBoxes.sort((a, b) => b.confidence - a.confidence)
-    const avgSize =
-      rawBoxes.reduce((acc, b) => acc + (b.w + b.h) / 2, 0) / rawBoxes.length
-    const minDist = Math.max(0.01, avgSize * 0.60)
 
     for (let i = 0; i < rawBoxes.length; i++) {
       const b = rawBoxes[i]
-      const cx = b.x + b.w / 2
-      const cy = b.y + b.h / 2
       const hasDuplicate = rectBoxes.some((chosen) => {
-        const chX = chosen.x + chosen.w / 2
-        const chY = chosen.y + chosen.h / 2
-        return Math.hypot(cx - chX, cy - chY) < minDist
+        const ix1 = Math.max(b.x, chosen.x)
+        const iy1 = Math.max(b.y, chosen.y)
+        const ix2 = Math.min(b.x + b.w, chosen.x + chosen.w)
+        const iy2 = Math.min(b.y + b.h, chosen.y + chosen.h)
+        const interW = Math.max(0, ix2 - ix1)
+        const interH = Math.max(0, iy2 - iy1)
+        const interArea = interW * interH
+        const area1 = b.w * b.h
+        const area2 = chosen.w * chosen.h
+        const iou = interArea / Math.max(1e-6, area1 + area2 - interArea)
+        return iou >= 0.50
       })
+
       if (!hasDuplicate) {
         rectBoxes.push({
           ...b,
