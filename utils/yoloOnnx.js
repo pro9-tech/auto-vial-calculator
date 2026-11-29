@@ -59,7 +59,7 @@ export async function getOrt() {
   return ortInstance
 }
 
-// best.onnx 세션 초기화 및 캐싱
+// best.onnx 세션 초기화 및 캐싱 (Cloudflare Pages 25MB 단일 파일 제한 대응: part1 + part2 병렬 다운로드 후 메모리 병합)
 export async function getOnnxSession() {
   if (onnxSession) return onnxSession
   if (sessionLoadingPromise) return sessionLoadingPromise
@@ -68,9 +68,29 @@ export async function getOnnxSession() {
     const ort = await getOrt()
     if (!ort) throw new Error('ONNX Runtime을 브라우저 환경에서 로드할 수 없습니다.')
 
-    // 모델 파일 로컬 경로 (/best.onnx)
-    const modelUrl = '/best.onnx'
-    const session = await ort.InferenceSession.create(modelUrl, {
+    // 모델 분할 파일 병렬 다운로드 (/best.onnx.part1, /best.onnx.part2)
+    const [res1, res2] = await Promise.all([
+      fetch('/best.onnx.part1'),
+      fetch('/best.onnx.part2'),
+    ])
+
+    if (!res1.ok || !res2.ok) {
+      throw new Error(
+        `모델 분할 조각을 불러오지 못했습니다. (part1: ${res1.status}, part2: ${res2.status})`
+      )
+    }
+
+    const [buf1, buf2] = await Promise.all([
+      res1.arrayBuffer(),
+      res2.arrayBuffer(),
+    ])
+
+    // 메모리 상에서 하나의 Uint8Array 버퍼로 병합
+    const mergedBuffer = new Uint8Array(buf1.byteLength + buf2.byteLength)
+    mergedBuffer.set(new Uint8Array(buf1), 0)
+    mergedBuffer.set(new Uint8Array(buf2), buf1.byteLength)
+
+    const session = await ort.InferenceSession.create(mergedBuffer, {
       executionProviders: ['wasm'],
       graphOptimizationLevel: 'all',
     })
