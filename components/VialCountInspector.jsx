@@ -9,7 +9,7 @@ export const DEFAULT_DETECTION_PARAMS = {
 }
 
 export const DEFAULT_BOX_PARAMS = {
-  sensitivity: 45,
+  sensitivity: 28,
   minSize: 40,
   maxSize: 600,
 }

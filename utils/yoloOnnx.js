@@ -138,14 +138,13 @@ export function preprocessImageTo640(img) {
   }
 }
 
-// NMS (Non-Maximum Suppression): 캡 0.40, 박스 0.50 적용
+// NMS (Non-Maximum Suppression): 캡 0.40, 박스 IoU 0.25 및 내포 비율(Containment) 0.50 적용
 function runNms(boxes) {
   boxes.sort((a, b) => b.confidence - a.confidence)
   const selected = []
   for (let i = 0; i < boxes.length; i++) {
     const b1 = boxes[i]
     let keep = true
-    const threshold = b1.classId === 0 ? 0.50 : 0.40
     for (let j = 0; j < selected.length; j++) {
       const b2 = selected[j]
       if (b1.classId !== b2.classId) continue
@@ -158,9 +157,21 @@ function runNms(boxes) {
       const area1 = Math.max(0, b1.x2 - b1.x1) * Math.max(0, b1.y2 - b1.y1)
       const area2 = Math.max(0, b2.x2 - b2.x1) * Math.max(0, b2.y2 - b2.y1)
       const iou = inter / Math.max(1e-6, area1 + area2 - inter)
-      if (iou >= threshold) {
-        keep = false
-        break
+
+      if (b1.classId === 0) {
+        // 박스 모드: IoU 0.25 이상이거나 작은 박스 면적의 50% 이상이 겹치면(Containment >= 0.5) 중복 제거
+        const minArea = Math.min(area1, area2)
+        const containment = inter / Math.max(1e-6, minArea)
+        if (iou >= 0.25 || containment >= 0.50) {
+          keep = false
+          break
+        }
+      } else {
+        // 캡 뚜껑 모드: IoU 0.40 이상 중복 제거
+        if (iou >= 0.40) {
+          keep = false
+          break
+        }
       }
     }
     if (keep) selected.push(b1)
@@ -192,9 +203,9 @@ export async function runYoloInference(imageElement, confThreshold = 0.45) {
   const candidates = []
   // 모드별 신뢰도(Confidence) 기준 분리:
   // - 캡 뚜껑 모드 (classId === 1): score >= 0.45 (트레이 모서리 오탐 방지)
-  // - 박스 모드 (classId === 0): score >= 0.15 (흐릿하고 긴 박스 경계선 누락 방지)
+  // - 박스 모드 (classId === 0): score >= 0.28 (쪼개진 저신뢰도 파편 박스 방지 및 본 박스 탐지)
   const capThreshold = 0.45
-  const boxThreshold = 0.15
+  const boxThreshold = 0.28
 
   // 출력 형식 판별 및 파싱:
   // 1) (1, 300, 6) 형태: NMS-free 헤드 ([x1, y1, x2, y2, score, class_id])
@@ -306,13 +317,18 @@ export async function runYoloInference(imageElement, confThreshold = 0.45) {
     }
   }
 
-  // 박스 모드: 완전히 똑같은 위치(IoU >= 0.5) 중복만 제거하고 위아래로 쌓인 인접 박스는 모두 유지
+  // 박스 모드: 점수가 높은 사각형부터 확정하면서
+  // (1) IoU >= 0.25 이거나
+  // (2) 작은 사각형 면적의 50% 이상이 겹치는 경우(Containment ratio >= 0.5)
+  // 중복 및 반토막 쪼개짐 오탐으로 보고 제거
   const rectBoxes = []
   if (rawBoxes.length > 0) {
     rawBoxes.sort((a, b) => b.confidence - a.confidence)
 
     for (let i = 0; i < rawBoxes.length; i++) {
       const b = rawBoxes[i]
+      const areaB = b.w * b.h
+
       const hasDuplicate = rectBoxes.some((chosen) => {
         const ix1 = Math.max(b.x, chosen.x)
         const iy1 = Math.max(b.y, chosen.y)
@@ -321,10 +337,14 @@ export async function runYoloInference(imageElement, confThreshold = 0.45) {
         const interW = Math.max(0, ix2 - ix1)
         const interH = Math.max(0, iy2 - iy1)
         const interArea = interW * interH
-        const area1 = b.w * b.h
-        const area2 = chosen.w * chosen.h
-        const iou = interArea / Math.max(1e-6, area1 + area2 - interArea)
-        return iou >= 0.50
+        const areaChosen = chosen.w * chosen.h
+
+        const iou = interArea / Math.max(1e-6, areaB + areaChosen - interArea)
+        const minArea = Math.min(areaB, areaChosen)
+        const containment = interArea / Math.max(1e-6, minArea)
+
+        // (1) IoU 0.25 이상 또는 (2) 작은 사각형 면적의 50% 이상 겹침
+        return iou >= 0.25 || containment >= 0.50
       })
 
       if (!hasDuplicate) {
